@@ -3,10 +3,13 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 export const ADMIN_COOKIE = "joshspot_admin";
 export const SESSION_SECONDS = 8 * 60 * 60;
 
+export const isShortPin = (value) => /^[!-~]{4}$/.test(value || "");
+
 export function adminConfig() {
   const password = process.env.ADMIN_PIN?.trim();
   const apiKey = process.env.ADMIN_API_KEY?.trim();
-  return password?.length >= 12 && apiKey?.length >= 32 ? { password, apiKey } : null;
+  const validPassword = isShortPin(password) || (password?.length >= 12 && password.length <= 256);
+  return validPassword && apiKey?.length >= 32 ? { password, apiKey } : null;
 }
 
 export function matchesSecret(value, expected) {
