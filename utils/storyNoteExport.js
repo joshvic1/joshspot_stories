@@ -34,56 +34,66 @@ function loadFonts() {
 
 const font = (family, size, weight) => `${weight} ${size}px "Story Note ${family}", sans-serif`;
 
-function wrapText(ctx, text, width) {
-  const lines = [];
+function* wrapText(ctx, text, width) {
   const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
-  for (const paragraph of text.trim().split(/\s*[\r\n]+\s*/)) {
-    if (!paragraph) continue;
-    if (lines.length) lines.push("");
+  let hasParagraph = false;
+  for (const paragraph of text.matchAll(/[^\r\n]+/g)) {
+    if (!paragraph[0].trim()) continue;
+    if (hasParagraph) yield { text: "", offset: paragraph.index };
+    hasParagraph = true;
     let line = "";
-    for (const word of paragraph.split(/\s+/)) {
+    let lineOffset = 0;
+    for (const match of paragraph[0].matchAll(/\S+/g)) {
+      const word = match[0];
+      let offset = paragraph.index + match.index;
       const next = line ? `${line} ${word}` : word;
       if (ctx.measureText(next).width <= width) {
+        if (!line) lineOffset = offset;
         line = next;
         continue;
       }
-      if (line) lines.push(line);
+      if (line) yield { text: line, offset: lineOffset };
+      line = word;
+      lineOffset = offset;
+      if (ctx.measureText(word).width <= width) continue;
+
       line = "";
-      if (ctx.measureText(word).width <= width) {
-        line = word;
-        continue;
-      }
       // Wrap long unbroken text without splitting a combined accent or emoji.
       const units = segmenter ? Array.from(segmenter.segment(word), ({ segment }) => segment) : Array.from(word);
       for (const unit of units) {
         if (line && ctx.measureText(line + unit).width > width) {
-          lines.push(line);
+          yield { text: line, offset: lineOffset };
           line = "";
         }
+        if (!line) lineOffset = offset;
         line += unit;
+        offset += unit.length;
       }
     }
-    if (line) lines.push(line);
+    if (line) yield { text: line, offset: lineOffset };
   }
-  return lines;
 }
 
-function paginate(ctx, lines, firstBaseline, leading) {
+function paginate(ctx, content, body, bannerOffset, pageLimit = Infinity) {
+  const baseline = body.baseline + bannerOffset;
+  const bodyFont = font("Body", body.size, 660);
+  ctx.font = bodyFont;
   const pages = [];
-  let page = [];
-  for (const line of lines) {
-    if (!line && !page.length) continue;
-    const baseline = firstBaseline + leading * page.length;
-    const descent = ctx.measureText(line).actualBoundingBoxDescent;
-    if (page.length && baseline + descent > FOOTER_RULE - 15) {
-      if (!page.at(-1)) page.pop();
-      pages.push(page);
-      page = [];
+  let lines = [];
+  const addPage = () => pages.push({ lines, baseline, bodyFont, leading: body.leading });
+  for (const line of wrapText(ctx, content, TEXT_WIDTH)) {
+    if (!line.text && !lines.length) continue;
+    const bottom = baseline + body.leading * lines.length + ctx.measureText(line.text).actualBoundingBoxDescent;
+    if (lines.length && bottom > FOOTER_RULE - 15) {
+      if (!lines.at(-1)) lines.pop();
+      addPage();
+      if (pages.length === pageLimit) return { pages, remainingOffset: line.offset };
+      lines = [];
     }
-    if (line || page.length) page.push(line);
+    if (line.text || lines.length) lines.push(line.text);
   }
-  if (page.length) pages.push(page);
-  return pages;
+  if (lines.length) addPage();
+  return { pages, remainingOffset: null };
 }
 
 function fillRounded(ctx, x, y, w, h, radius, color) {
@@ -134,7 +144,7 @@ export async function renderStoryNotes({ content = "", questionText }) {
   const header = questionText?.trim().replace(/\s+/g, " ") || "Anonymous story";
   const headerFont = font("Display", 29, 720);
   ctx.font = headerFont;
-  let headerLines = wrapText(ctx, header, TEXT_WIDTH - 45);
+  let headerLines = Array.from(wrapText(ctx, header, TEXT_WIDTH - 45), (line) => line.text);
   // The submission form caps questions at 240 characters; also handle longer legacy text.
   let headerStep = 36;
   let headerBaseline = 218;
@@ -144,17 +154,18 @@ export async function renderStoryNotes({ content = "", questionText }) {
     const size = Math.max(12, Math.floor(29 * 350 / bannerHeight));
     bannerFont = font("Display", size, 720);
     ctx.font = bannerFont;
-    headerLines = wrapText(ctx, header, TEXT_WIDTH - 45);
+    headerLines = Array.from(wrapText(ctx, header, TEXT_WIDTH - 45), (line) => line.text);
     headerStep = Math.ceil(size * 1.24);
     headerBaseline = 196 + size - 7;
     bannerHeight = headerBaseline - 176 + (headerLines.length - 1) * headerStep + 20;
   }
   const isLongStory = content.trim().split(/\s+/, LONG_STORY_WORD_LIMIT + 1).length > LONG_STORY_WORD_LIMIT;
-  const body = isLongStory ? COMPACT_BODY : STANDARD_BODY;
-  const bodyBaseline = body.baseline + bannerHeight - 62;
-  const bodyFont = font("Body", body.size, 660);
-  ctx.font = bodyFont;
-  const pages = paginate(ctx, wrapText(ctx, content, TEXT_WIDTH), bodyBaseline, body.leading);
+  const bannerOffset = bannerHeight - 62;
+  const { pages, remainingOffset } = paginate(ctx, content, STANDARD_BODY, bannerOffset, isLongStory ? 2 : Infinity);
+  if (remainingOffset !== null) {
+    // Rewrap only unread text, including any word split across the second page.
+    pages.push(...paginate(ctx, content.slice(remainingOffset), COMPACT_BODY, bannerOffset).pages);
+  }
 
   return {
     length: pages.length,
@@ -166,9 +177,10 @@ export async function renderStoryNotes({ content = "", questionText }) {
       ctx.fillStyle = "#462671";
       headerLines.forEach((line, row) => ctx.fillText(line, LEFT + 30, headerBaseline + headerStep * row));
 
+      const { lines, baseline, bodyFont, leading } = pages[index];
       ctx.font = bodyFont;
       ctx.fillStyle = "#46361d";
-      pages[index].forEach((line, row) => ctx.fillText(line, LEFT, bodyBaseline + body.leading * row));
+      lines.forEach((line, row) => ctx.fillText(line, LEFT, baseline + leading * row));
 
       ctx.fillStyle = "#e4daeb";
       ctx.fillRect(LEFT, FOOTER_RULE, TEXT_WIDTH, 1);
