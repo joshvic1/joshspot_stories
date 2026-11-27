@@ -6,8 +6,9 @@ const TEXT_WIDTH = RIGHT - LEFT;
 const FOOTER_RULE = 1166;
 const BRAND = "JOSHSPOT TV STORY";
 const PURPLE = "#6837a2";
-const BODY_SIZE = 87;
-const BODY_LEADING = 98;
+const LONG_STORY_WORD_LIMIT = 250;
+const STANDARD_BODY = { size: 87, leading: 98, baseline: 349 };
+const COMPACT_BODY = { size: 50, leading: 56, baseline: 321 };
 const ROW_OFFSETS = [4, 443, 183, 690, 324, 854, 552, 110];
 
 const FONT_FILES = [
@@ -67,12 +68,12 @@ function wrapText(ctx, text, width) {
   return lines;
 }
 
-function paginate(ctx, lines, firstBaseline) {
+function paginate(ctx, lines, firstBaseline, leading) {
   const pages = [];
   let page = [];
   for (const line of lines) {
     if (!line && !page.length) continue;
-    const baseline = firstBaseline + BODY_LEADING * page.length;
+    const baseline = firstBaseline + leading * page.length;
     const descent = ctx.measureText(line).actualBoundingBoxDescent;
     if (page.length && baseline + descent > FOOTER_RULE - 15) {
       if (!page.at(-1)) page.pop();
@@ -137,7 +138,6 @@ export async function renderStoryNotes({ content = "", questionText }) {
   // The submission form caps questions at 240 characters; also handle longer legacy text.
   let headerStep = 36;
   let headerBaseline = 218;
-  let bodyBaseline = 349;
   let bannerHeight = 62 + (headerLines.length - 1) * headerStep;
   let bannerFont = headerFont;
   if (bannerHeight > 350) {
@@ -149,10 +149,12 @@ export async function renderStoryNotes({ content = "", questionText }) {
     headerBaseline = 196 + size - 7;
     bannerHeight = headerBaseline - 176 + (headerLines.length - 1) * headerStep + 20;
   }
-  bodyBaseline += bannerHeight - 62;
-
-  ctx.font = font("Body", BODY_SIZE, 660);
-  const pages = paginate(ctx, wrapText(ctx, content, TEXT_WIDTH), bodyBaseline);
+  const isLongStory = content.trim().split(/\s+/, LONG_STORY_WORD_LIMIT + 1).length > LONG_STORY_WORD_LIMIT;
+  const body = isLongStory ? COMPACT_BODY : STANDARD_BODY;
+  const bodyBaseline = body.baseline + bannerHeight - 62;
+  const bodyFont = font("Body", body.size, 660);
+  ctx.font = bodyFont;
+  const pages = paginate(ctx, wrapText(ctx, content, TEXT_WIDTH), bodyBaseline, body.leading);
 
   return {
     length: pages.length,
@@ -164,9 +166,9 @@ export async function renderStoryNotes({ content = "", questionText }) {
       ctx.fillStyle = "#462671";
       headerLines.forEach((line, row) => ctx.fillText(line, LEFT + 30, headerBaseline + headerStep * row));
 
-      ctx.font = font("Body", BODY_SIZE, 660);
+      ctx.font = bodyFont;
       ctx.fillStyle = "#46361d";
-      pages[index].forEach((line, row) => ctx.fillText(line, LEFT, bodyBaseline + BODY_LEADING * row));
+      pages[index].forEach((line, row) => ctx.fillText(line, LEFT, bodyBaseline + body.leading * row));
 
       ctx.fillStyle = "#e4daeb";
       ctx.fillRect(LEFT, FOOTER_RULE, TEXT_WIDTH, 1);
