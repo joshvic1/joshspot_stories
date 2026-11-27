@@ -12,10 +12,7 @@ import {
   FiUnderline,
 } from "react-icons/fi";
 import "/app/admin/styles/blogAdmin.css";
-
-const baseUrl =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  "https://joshspot-backend-production.up.railway.app";
+import { editorialFetch } from "@/utils/editorialFetch";
 
 const emptyForm = {
   title: "",
@@ -40,7 +37,8 @@ export default function BlogAdminPage() {
   const fetchBlogs = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${baseUrl}/api/blogs?includeDrafts=true&limit=100`);
+      const res = await editorialFetch("blogs?includeDrafts=true&limit=100");
+      if (!res.ok) throw new Error("Failed to load blogs");
       const data = await res.json();
       setBlogs(Array.isArray(data.blogs) ? data.blogs : []);
     } catch (error) {
@@ -107,8 +105,8 @@ export default function BlogAdminPage() {
 
     setSaving(true);
     try {
-      const res = await fetch(
-        editingId ? `${baseUrl}/api/blogs/${editingId}` : `${baseUrl}/api/blogs`,
+      const res = await editorialFetch(
+        editingId ? `blogs/${editingId}` : "blogs",
         {
           method: editingId ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
@@ -134,7 +132,7 @@ export default function BlogAdminPage() {
   const deleteBlog = async (id) => {
     if (!window.confirm("Delete this blog post?")) return;
     try {
-      const res = await fetch(`${baseUrl}/api/blogs/${id}`, { method: "DELETE" });
+      const res = await editorialFetch(`blogs/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Delete failed");
       setBlogs((prev) => prev.filter((blog) => blog._id !== id));
       if (editingId === id) resetForm();

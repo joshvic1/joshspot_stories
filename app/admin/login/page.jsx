@@ -1,47 +1,62 @@
 "use client";
+
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { LockKeyhole, UnlockKeyhole } from "lucide-react";
+import "../styles/editorialStories.css";
+
+function destination() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/admin";
+  const target = new URL(next, window.location.origin);
+  if (target.origin !== window.location.origin) return "/admin";
+  if (target.pathname === "/admin/login") return "/admin";
+  return target.pathname === "/review" || target.pathname === "/admin" || target.pathname.startsWith("/admin/")
+    ? target.pathname + target.search : "/admin";
+}
 
 export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const router = useRouter();
+  const [busy, setBusy] = useState(false);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
+  async function signIn(event) {
+    event.preventDefault();
     setError("");
-
-    const res = await fetch("/api/admin-login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-
-    if (res.ok) {
-      localStorage.setItem("isAdmin", "true");
-      router.push("/admin");
-    } else {
-      setError("Incorrect password.");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Could not sign in.");
+      }
+      window.location.replace(destination());
+    } catch (err) {
+      setError(err.message || "Could not sign in.");
+      setBusy(false);
     }
-  };
+  }
 
   return (
-    <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-      <form onSubmit={handleLogin} style={{ width: "300px" }}>
-        <h2>Admin Login</h2>
-        <input
-          type="password"
-          placeholder="Enter Admin Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          style={{ width: "100%", padding: "8px", marginBottom: "1rem" }}
-        />
-        {error && <p style={{ color: "red" }}>{error}</p>}
-        <button type="submit" style={{ width: "100%", padding: "8px" }}>
-          Login
-        </button>
-      </form>
+    <div className="editorial-gate min-h-dvh">
+      <section className="editorial-gate-card" aria-labelledby="admin-sign-in-title">
+        <span className="admin-brand-mark w-10"><LockKeyhole size={20} /></span>
+        <h1 id="admin-sign-in-title">Joshspot admin</h1>
+        <p>Use your shared password for Admin and Review.</p>
+        <form onSubmit={signIn} className="editorial-edit">
+          <label>Admin password
+            <input type="password" autoComplete="current-password" autoFocus required maxLength={256}
+              value={password} disabled={busy} onChange={(event) => { setPassword(event.target.value); setError(""); }} />
+          </label>
+          {error && <p className="editorial-error text-sm" role="alert">{error}</p>}
+          <button className="editorial-button editorial-primary" disabled={busy}>
+            <UnlockKeyhole size={16} /> {busy ? "Signing in..." : "Sign in"}
+          </button>
+        </form>
+      </section>
     </div>
   );
 }

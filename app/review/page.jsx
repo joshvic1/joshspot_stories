@@ -1,47 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import * as htmlToImage from "html-to-image";
-import PinGate from "@/components/PinGate";
-import StoryImageCard from "@/components/StoryImageCard";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Check, CircleHelp, Copy, Download, LoaderCircle, PenLine, Sparkles, SpellCheck, Undo2 } from "lucide-react";
+import AdminShell from "@/components/AdminShell";
+import { StoryExcerpt, StoryPagination, StoryQuestion } from "@/components/EditorialStory";
 import EditStoryOverlay from "@/components/EditStoryOverlay";
-const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+import { renderStoryNotes } from "@/utils/storyNoteExport";
+import { editorialFetch } from "@/utils/editorialFetch";
 const PAGE_LIMIT = 10;
-const WORDS_PER_IMAGE = 65;
-
-// ---------- HELPERS ----------
-function chunkByWords(text, size = WORDS_PER_IMAGE) {
-  if (!text) return [""];
-
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const result = [];
-
-  for (let i = 0; i < words.length; i += size) {
-    result.push(words.slice(i, i + size).join(" "));
-  }
-  return result.length ? result : [text];
-}
-
-function clsx(...args) {
-  return args.filter(Boolean).join(" ");
-}
-
-function waitForImages(node) {
-  const images = Array.from(node.querySelectorAll("img"));
-  return Promise.all(
-    images.map((image) => {
-      if (image.complete) return Promise.resolve();
-      return new Promise((resolve) => {
-        image.onload = resolve;
-        image.onerror = resolve;
-      });
-    })
-  );
-}
 
 export default function ReviewPage() {
   // ---------- ALL HOOKS AT TOP ----------
-  const [unlocked, setUnlocked] = useState(false);
 
   // Data
   const [stories, setStories] = useState([]);
@@ -54,18 +24,12 @@ export default function ReviewPage() {
   const [titleMap, setTitleMap] = useState({});
   const [busyIds, setBusyIds] = useState({});
   const [feedback, setFeedback] = useState({});
-  const [expanded, setExpanded] = useState({});
 
   // Edit State
   const [editingStory, setEditingStory] = useState(null);
-  const [editingText, setEditingText] = useState("");
-
-  // Refs
-  const cardRefs = useRef({});
 
   async function onEditStory(story) {
     setEditingStory(story);
-    setEditingText(story.content || "");
   }
 
   async function onSaveEditedStory(newText) {
@@ -74,7 +38,7 @@ export default function ReviewPage() {
     try {
       setBusyIds((prev) => ({ ...prev, [editingStory._id]: true }));
 
-      const res = await fetch(`${baseUrl}/api/story/${editingStory._id}`, {
+      const res = await editorialFetch(`story/${editingStory._id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: newText }),
@@ -92,8 +56,10 @@ export default function ReviewPage() {
 
       setEditingStory(null); // Close modal
       showInline(editingStory._id, "edited"); // Feedback message
+      return true;
     } catch {
       showInline(editingStory._id, "edited", "Failed");
+      return false;
     } finally {
       setBusyIds((prev) => ({ ...prev, [editingStory._id]: false }));
     }
@@ -105,8 +71,8 @@ export default function ReviewPage() {
     setErrorMsg("");
 
     try {
-      const res = await fetch(
-        `${baseUrl}/api/admin-stories?page=${pageNum}&limit=${PAGE_LIMIT}`,
+      const res = await editorialFetch(
+        `admin-stories?page=${pageNum}&limit=${PAGE_LIMIT}`,
         { cache: "no-store" }
       );
 
@@ -145,7 +111,7 @@ export default function ReviewPage() {
     setBusyIds((prev) => ({ ...prev, [story._id]: true }));
 
     try {
-      const res = await fetch(`${baseUrl}/api/story/${story._id}`, {
+      const res = await editorialFetch(`story/${story._id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isPublic: !story.isPublic }),
@@ -171,7 +137,7 @@ export default function ReviewPage() {
     setBusyIds((prev) => ({ ...prev, [story._id]: true }));
 
     try {
-      const res = await fetch(`${baseUrl}/api/generate-title`, {
+      const res = await editorialFetch("generate-title", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: story.content }),
@@ -195,7 +161,7 @@ export default function ReviewPage() {
     showInline(story._id, "corrected", "Correcting...", 120000);
 
     try {
-      const res = await fetch(`${baseUrl}/api/story/${story._id}/correct-errors`, {
+      const res = await editorialFetch(`story/${story._id}/correct-errors`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });
@@ -224,493 +190,135 @@ export default function ReviewPage() {
     }
   }
 
-  async function ensureStoryImage(story, force = false) {
-    if (story.generatedImageUrl && !force) {
-      return story.generatedImageUrl;
-    }
-
-    const res = await fetch(`${baseUrl}/api/story/${story._id}/generate-image`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        force,
-        title: (titleMap[story._id] || "").trim(),
-      }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data?.error || "Failed to generate story image");
-    }
-
-    setStories((arr) =>
-      arr.map((item) =>
-        item._id === story._id
-          ? {
-              ...item,
-              generatedImageUrl: data.imageUrl,
-              generatedImagePrompt: data.prompt,
-            }
-          : item
-      )
-    );
-
-    return data.imageUrl;
-  }
-
-  async function onRegenerateStoryImage(story) {
+  async function onGenerateImages(story) {
     setBusyIds((prev) => ({ ...prev, [story._id]: true }));
-    showInline(story._id, "imageRegenerated", "Regenerating image...", 120000);
 
     try {
-      await ensureStoryImage(story, true);
-      showInline(story._id, "imageRegenerated", true);
-    } catch (error) {
-      console.error("Image regeneration failed:", error);
-      showInline(story._id, "imageRegenerated", "Failed");
+      const notes = await renderStoryNotes(story);
+      if (!notes.length) throw new Error("The story has no text to export.");
+      for (let i = 0; i < notes.length; i++) {
+        const url = URL.createObjectURL(await notes.draw(i));
+        const link = document.createElement("a");
+        link.download = `story-${story._id}-page-${i + 1}.png`;
+        link.href = url;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+      showInline(story._id, "images", true);
+    } catch (err) {
+      console.error("Export failed:", err);
+      showInline(story._id, "images", "Failed");
     } finally {
       setBusyIds((prev) => ({ ...prev, [story._id]: false }));
     }
   }
 
-  async function onGenerateImages(story) {
-    const chunks = chunkByWords(story.content, WORDS_PER_IMAGE);
-    const renderRoot = document.getElementById("render-root");
-
-    if (!renderRoot) {
-      alert("Render container missing");
-      return;
-    }
-
-    setBusyIds((prev) => ({ ...prev, [story._id]: true }));
-    showInline(story._id, "images", "Generating image...", 120000);
-
-    try {
-      let backgroundImage = "";
-
-      try {
-        backgroundImage = await ensureStoryImage(story);
-      } catch (imageError) {
-        console.error("Image generation failed, using fallback:", imageError);
-        showInline(story._id, "images", "Using fallback background...", 4000);
-      }
-
-      // Clear previous render
-      renderRoot.innerHTML = "";
-
-      // Import react-dom/client dynamically (client side only)
-      const { createRoot } = await import("react-dom/client");
-
-      // Mount each chunk as a separate StoryImageCard
-      const mounts = [];
-      chunks.forEach((text, idx) => {
-        const wrapper = document.createElement("div");
-        wrapper.style.display = "block";
-        wrapper.style.marginBottom = "40px";
-        renderRoot.appendChild(wrapper);
-
-        const root = createRoot(wrapper);
-        root.render(
-          <StoryImageCard
-            title={(titleMap[story._id] || "").trim()}
-            text={text}
-            category={story.category}
-            index={idx}
-            totalParts={chunks.length}
-            backgroundImage={backgroundImage}
-          />
-        );
-
-        mounts.push({ wrapper, root });
-      });
-
-      // Wait for React paint and image decode before exporting.
-      setTimeout(async () => {
-        try {
-          for (const mount of mounts) {
-            await waitForImages(mount.wrapper);
-          }
-
-        for (let i = 0; i < mounts.length; i++) {
-          const node = mounts[i].wrapper;
-
-          const dataUrl = await htmlToImage.toPng(node, {
-            pixelRatio: 2,
-            cacheBust: true,
-          });
-
-          const a = document.createElement("a");
-          a.download = `story-${story._id}-page-${i + 1}.png`;
-          a.href = dataUrl;
-          a.click();
-        }
-
-        showInline(story._id, "images", true);
-      } catch (err) {
-        console.error("Export failed:", err);
-        showInline(story._id, "images", "Failed");
-      } finally {
-        // Cleanup
-        mounts.forEach(({ root }) => root.unmount());
-        renderRoot.innerHTML = "";
-        setBusyIds((prev) => ({ ...prev, [story._id]: false }));
-      }
-      }, 650);
-    } catch (err) {
-      console.error("Export setup failed:", err);
-      showInline(story._id, "images", "Failed");
-      setBusyIds((prev) => ({ ...prev, [story._id]: false }));
-    }
-  }
-
-  // ---------- UI ----------
   return (
-    // Loockkkk overlay
-    <div className="min-h-screen w-full bg-gradient-to-b from-[#120a1f] to-[#2a1447] text-white relative overflow-hidden">
-      {!unlocked && (
-        <div className="fixed inset-0 h-screen overflow-hidden flex items-center justify-center bg-black/60 backdrop-blur-xl z-50">
-          <PinGate onUnlock={() => setUnlocked(true)} />
-        </div>
-      )}
+    <AdminShell>
+      <section className="editorial-page review-page">
+        <header className="editorial-heading">
+          <div><h1>Review & approvals</h1><p>Anonymous story submissions</p></div>
+          <Link href="/admin/questions" className="editorial-button"><CircleHelp size={17} /> Daily questions</Link>
+        </header>
 
-      {/* MAIN UI */}
-      <div
-        className={unlocked ? "opacity-100" : "opacity-0 pointer-events-none"}
-      >
-        <div className="max-w-6xl mx-auto px-4 py-8">
-          <h1 className="text-3xl font-semibold mb-2">Review & Approvals</h1>
-          <p className="text-sm text-white/70 mb-6">
-            Approve, generate titles, copy content, export as story images. (
-            {PAGE_LIMIT} per page)
-          </p>
+        {errorMsg && (
+          <div className="editorial-notice editorial-error editorial-actions" role="alert">
+            <span>{errorMsg}</span>
+            <button type="button" className="editorial-button" onClick={() => fetchStories(page)}>Try again</button>
+          </div>
+        )}
+        {loading && <p className="editorial-empty" role="status">Loading submissions...</p>}
+        {!loading && !errorMsg && !stories.length && <p className="editorial-empty">No submissions on this page.</p>}
 
-          {errorMsg && (
-            <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-100">
-              {errorMsg}
-            </div>
-          )}
-
-          {/* CARD GRID */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {loading && <div className="text-sm opacity-80">Loading…</div>}
-            {!loading && stories.length === 0 && (
-              <div className="text-sm opacity-80 col-span-full">
-                No stories found.
-              </div>
-            )}
+        {!loading && !errorMsg && (
+          <div className="editorial-list">
             {stories.map((story) => {
               const title = titleMap[story._id];
-              const isExpanded = !!expanded[story._id];
-              const isLong = (story.content || "").length > 200;
-              const displayText =
-                isExpanded || !isLong
-                  ? story.content
-                  : story.content.slice(0, 200) + "…";
-
-              const chunks = chunkByWords(story.content);
-
+              const busy = Boolean(busyIds[story._id]);
+              const status = feedback[story._id] || {};
+              const messages = [
+                ["copied", "Story copied", "Could not copy story"],
+                ["titleCopied", "Title copied", "Could not copy title"],
+                ["titled", "Title generated", "Could not generate title"],
+                ["corrected", "Story corrected", "Could not correct story"],
+                ["edited", "Changes saved", "Could not save changes"],
+                ["images", "Images ready", "Could not export images"],
+                ["toggled", "Approval updated", "Could not update approval"],
+              ];
               return (
-                <div
-                  key={story._id}
-                  className="rounded-2xl border border-white/10 bg-[#1b1030]/80 backdrop-blur-xl p-4 shadow-[0_10px_30px_rgba(0,0,0,0.35)]"
-                >
-                  {/* META */}
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="text-xs text-white/70">
-                      {new Date(story.createdAt).toLocaleString()}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span
-                        className={clsx(
-                          "px-2 py-1 rounded-full border border-white/10",
-                          story.isPublic
-                            ? "bg-green-600 text-white"
-                            : "bg-yellow-600 text-white"
-                        )}
-                      >
-                        {story.isPublic ? "Public" : "Private"}
-                      </span>
-                      <span className="px-2 py-1 rounded-full border border-white/10 bg-white/5">
-                        {story.category}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* CONTENT */}
-                  <div className="mt-3">
-                    <p className="whitespace-pre-wrap leading-7 text-sm text-white/95">
-                      {displayText}
-                    </p>
-
-                    {isLong && (
-                      <button
-                        onClick={() =>
-                          setExpanded((prev) => ({
-                            ...prev,
-                            [story._id]: !isExpanded,
-                          }))
-                        }
-                        className="mt-2 text-xs text-white/80 underline underline-offset-4 hover:text-white"
-                      >
-                        {isExpanded ? "View less" : "View more"}
-                      </button>
+                <article key={story._id} className="editorial-card review-story">
+                  <header className="editorial-card-meta">
+                    <span className={`editorial-badge ${story.isPublic ? "editorial-public" : "editorial-pending"}`}>
+                      <span className="review-status-dot" aria-hidden="true" />
+                      {story.isPublic ? "Published" : "Pending review"}
+                    </span>
+                    <span className="editorial-badge">{story.category}</span>
+                    {story.createdAt && (
+                      <time dateTime={story.createdAt}>
+                        {new Date(story.createdAt).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })}
+                      </time>
                     )}
-                  </div>
+                  </header>
 
-                  {/* ACTIONS */}
-                  <div className="mt-4 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        onClick={() => onEditStory(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition"
-                      >
-                        ✏️ Edit
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          copyText(story.content, story._id, "copied")
-                        }
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition"
-                      >
-                        📋 Copy Story
-                      </button>
-
-                      <button
-                        disabled={!!busyIds[story._id]}
-                        onClick={() => onGenerateTitle(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-                      >
-                        ✨{" "}
-                        {busyIds[story._id] ? "Generating…" : "Generate Title"}
-                      </button>
-
-                      <button
-                        disabled={!!busyIds[story._id]}
-                        onClick={() => onCorrectErrors(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-                      >
-                        📝{" "}
-                        {busyIds[story._id]
-                          ? "Working..."
-                          : "Correct Errors"}
-                      </button>
-
+                  <div className="review-story-grid">
+                    <div className="editorial-card-body">
+                      <StoryQuestion text={story.questionText} />
                       {title && (
-                        <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/5 px-2 py-1">
-                          <span className="text-sm font-medium truncate max-w-[44vw] md:max-w-[18vw]">
-                            {title}
-                          </span>
-                          <button
-                            onClick={() =>
-                              copyText(title, story._id, "titleCopied")
-                            }
-                            className="text-xs underline"
-                          >
-                            Copy
-                          </button>
+                        <div className="review-generated-title">
+                          <div><span>Generated title</span><h2>{title}</h2></div>
+                          <button type="button" className="admin-icon-button" title="Copy title" aria-label="Copy title"
+                            onClick={() => copyText(title, story._id, "titleCopied")}><Copy size={16} /></button>
                         </div>
                       )}
-
-                      <button
-                        disabled={!!busyIds[story._id]}
-                        onClick={() => onTogglePublic(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-                      >
-                        {story.isPublic ? "⛔ Unapprove" : "✅ Approve"}
-                      </button>
-
-                      <button
-                        disabled={!!busyIds[story._id]}
-                        onClick={() => onGenerateImages(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-                      >
-                        🖼️{" "}
-                        {busyIds[story._id]
-                          ? "Generating Images..."
-                          : "Export Images"}
-                      </button>
-
-                      <button
-                        disabled={!!busyIds[story._id]}
-                        onClick={() => onRegenerateStoryImage(story)}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-                      >
-                        🎨{" "}
-                        {busyIds[story._id]
-                          ? "Working..."
-                          : "Regenerate Image"}
-                      </button>
+                      <StoryExcerpt text={story.content} maxWords={80} />
                     </div>
 
-                    {/* FEEDBACK */}
-                    <div className="min-h-[20px] text-xs flex flex-wrap gap-3">
-                      {feedback[story._id]?.copied && (
-                        <span className="text-emerald-300">✓ Copied</span>
-                      )}
-                      {feedback[story._id]?.titleCopied && (
-                        <span className="text-emerald-300">✓ Title Copied</span>
-                      )}
-                      {feedback[story._id]?.titled &&
-                        feedback[story._id]?.titled !== "Failed" && (
-                          <span className="text-emerald-300">
-                            ✓ Title Generated
-                          </span>
-                        )}
-                      {feedback[story._id]?.titled === "Failed" && (
-                        <span className="text-red-300">✗ Title Failed</span>
-                      )}
-                      {feedback[story._id]?.corrected ===
-                        "Correcting..." && (
-                        <span className="text-purple-200">
-                          Correcting story...
-                        </span>
-                      )}
-                      {feedback[story._id]?.corrected &&
-                        feedback[story._id]?.corrected !== "Failed" &&
-                        feedback[story._id]?.corrected !==
-                          "Correcting..." && (
-                          <span className="text-emerald-300">
-                            ✓ Story Corrected
-                          </span>
-                        )}
-                      {feedback[story._id]?.corrected === "Failed" && (
-                        <span className="text-red-300">
-                          ✗ Correction Failed
-                        </span>
-                      )}
-                      {feedback[story._id]?.toggled && (
-                        <span
-                          className={
-                            feedback[story._id]?.toggled === "Failed"
-                              ? "text-red-300"
-                              : "text-emerald-300"
-                          }
-                        >
-                          {feedback[story._id]?.toggled}
-                        </span>
-                      )}
-                      {feedback[story._id]?.images &&
-                        feedback[story._id]?.images !== "Failed" &&
-                        feedback[story._id]?.images !==
-                          "Generating image..." &&
-                        feedback[story._id]?.images !==
-                          "Using fallback background..." && (
-                          <span className="text-emerald-300">
-                            ✓ Images Ready
-                          </span>
-                        )}
-                      {feedback[story._id]?.images ===
-                        "Generating image..." && (
-                        <span className="text-purple-200">
-                          Generating image...
-                        </span>
-                      )}
-                      {feedback[story._id]?.images ===
-                        "Using fallback background..." && (
-                        <span className="text-purple-200">
-                          Using fallback background...
-                        </span>
-                      )}
-                      {feedback[story._id]?.images === "Failed" && (
-                        <span className="text-red-300">✗ Export Failed</span>
-                      )}
-                      {feedback[story._id]?.imageRegenerated ===
-                        "Regenerating image..." && (
-                        <span className="text-purple-200">
-                          Regenerating image...
-                        </span>
-                      )}
-                      {feedback[story._id]?.imageRegenerated &&
-                        feedback[story._id]?.imageRegenerated !== "Failed" &&
-                        feedback[story._id]?.imageRegenerated !==
-                          "Regenerating image..." && (
-                          <span className="text-emerald-300">
-                            ✓ Image Regenerated
-                          </span>
-                        )}
-                      {feedback[story._id]?.imageRegenerated === "Failed" && (
-                        <span className="text-red-300">
-                          ✗ Image Regeneration Failed
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* HIDDEN IMAGE EXPORT CARDS */}
-                  <div className="sr-only" aria-hidden="true">
-                    {chunks.map((text, idx) => (
-                      <div
-                        key={idx}
-                        ref={(el) => {
-                          if (el) {
-                            if (!cardRefs.current[story._id]) {
-                              cardRefs.current[story._id] = [];
-                            }
-                            cardRefs.current[story._id][idx] = el;
-                          }
-                        }}
-                      >
-                        <StoryImageCard
-                          title={title || ""}
-                          text={text}
-                          category={story.category}
-                          index={idx}
-                          totalParts={chunks.length}
-                          backgroundImage={story.generatedImageUrl}
-                        />
+                    <footer className="review-story-tools">
+                      <div className="editorial-actions review-primary-actions">
+                        <button type="button" disabled={busy} className={`editorial-button ${story.isPublic ? "" : "editorial-primary"}`}
+                          onClick={() => onTogglePublic(story)}>
+                          {story.isPublic ? <Undo2 size={15} /> : <Check size={16} />}
+                          {story.isPublic ? "Unapprove" : "Approve story"}
+                        </button>
+                        <button type="button" disabled={busy} className="editorial-button" onClick={() => onGenerateImages(story)}>
+                          <Download size={16} /> Export PNGs
+                        </button>
                       </div>
-                    ))}
+                      <div className="review-edit-actions">
+                        <button type="button" className="review-tool" disabled={busy} onClick={() => onEditStory(story)}><PenLine size={16} /> Edit story</button>
+                        <button type="button" className="review-tool" onClick={() => copyText(story.content, story._id)}><Copy size={16} /> Copy story</button>
+                        <button type="button" className="review-tool" disabled={busy} onClick={() => onGenerateTitle(story)}><Sparkles size={16} /> Generate title</button>
+                        <button type="button" className="review-tool" disabled={busy} onClick={() => onCorrectErrors(story)}><SpellCheck size={16} /> Correct errors</button>
+                      </div>
+                      <div className="review-feedback" role="status">
+                        {busy && <span><LoaderCircle size={14} className="animate-spin" /> {status.corrected === "Correcting..." ? "Correcting story..." : "Working..."}</span>}
+                        {messages.map(([key, success, failure]) => status[key] && status[key] !== "Correcting..." && (
+                          <span key={key} className={status[key] === "Failed" ? "editorial-error" : "review-success"}>
+                            {status[key] === "Failed" ? failure : success}
+                          </span>
+                        ))}
+                      </div>
+                    </footer>
                   </div>
-                </div>
+                </article>
               );
             })}
-
-            {/* Hidden offscreen render container for StoryImageCard exports */}
-            <div
-              id="render-root"
-              style={{
-                position: "fixed",
-                top: "-10000px",
-                left: "-10000px",
-                width: "auto",
-                height: "auto",
-                overflow: "visible",
-                zIndex: -9999,
-                padding: 0,
-                margin: 0,
-              }}
-            />
           </div>
+        )}
+        <StoryPagination page={page} hasMore={hasMore} loading={loading} onChange={(nextPage) => {
+          setPage(nextPage);
+          window.scrollTo(0, 0);
+        }} />
+      </section>
 
-          {/* PAGINATION */}
-          <div className="flex items-center justify-between mt-6">
-            <button
-              disabled={page === 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-            >
-              Prev
-            </button>
-            <span className="text-sm text-white/80">Page {page}</span>
-            <button
-              disabled={!hasMore}
-              onClick={() => setPage((p) => p + 1)}
-              className="px-3 py-2 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 transition disabled:opacity-50"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      </div>
       {editingStory && (
         <EditStoryOverlay
-          storyId={editingStory._id}
-          initialText={editingText}
+          key={editingStory._id}
+          initialText={editingStory.content}
           onClose={() => setEditingStory(null)}
           onSave={onSaveEditedStory}
         />
       )}
-    </div>
+    </AdminShell>
   );
 }

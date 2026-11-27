@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import MainLayout from "@/components/Layout/MainLayout";
 import BackButton from "@/components/BackToPrev";
 import "./submit.css";
@@ -9,6 +10,14 @@ import "./submit.css";
 const categories = ["love", "sex", "relationship", "heartbreak", "others"];
 
 export default function SubmitPage() {
+  return (
+    <Suspense fallback={<p role="status">Loading submission form...</p>}>
+      <SubmitForm />
+    </Suspense>
+  );
+}
+
+function SubmitForm() {
   const [content, setContent] = useState("");
   const [category, setCategory] = useState("");
   const [type, setType] = useState("public");
@@ -18,6 +27,34 @@ export default function SubmitPage() {
   const router = useRouter();
 
   const baseUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
+  const questionCode = useSearchParams().get("q");
+  const [prompt, setPrompt] = useState(null);
+  const currentPrompt = prompt?.code === questionCode ? prompt : null;
+  const waitingForPrompt = questionCode !== null && !currentPrompt;
+  const questionText = currentPrompt?.text;
+  const selectedCategory = category || (questionText ? "others" : "");
+
+  useEffect(() => {
+    if (questionCode === null) return;
+    const controller = new AbortController();
+    async function loadQuestion() {
+      try {
+        if (!/^[A-Za-z0-9_-]{12}$/.test(questionCode)) {
+          throw new Error("This question link could not be found.");
+        }
+        const response = await fetch(`${baseUrl}/api/questions/${questionCode}`, {
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load the question.");
+        setPrompt({ code: questionCode, text: data.text });
+      } catch (error) {
+        if (!controller.signal.aborted) setPrompt({ code: questionCode, error: error.message });
+      }
+    }
+    loadQuestion();
+    return () => controller.abort();
+  }, [baseUrl, questionCode]);
 
   const submitStory = async ({ content, category, type }) => {
     try {
@@ -26,7 +63,7 @@ export default function SubmitPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ content, category, type }),
+        body: JSON.stringify({ content, category, type, questionCode: questionText ? questionCode : undefined }),
       });
 
       const data = await response.json();
@@ -57,6 +94,7 @@ export default function SubmitPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (questionCode !== null && !questionText) return;
 
     const linkRegex = /(https?:\/\/[^\s]+|www\.[^\s]+)/gi;
     if (linkRegex.test(content)) {
@@ -64,18 +102,18 @@ export default function SubmitPage() {
       return;
     }
 
-    if (!category) {
+    if (!selectedCategory) {
       setPopupMessage("Please select a category.");
       return;
     }
 
     setLoading(true);
-    const result = await submitStory({ content, category, type });
+    const result = await submitStory({ content, category: selectedCategory, type });
     setLoading(false);
 
     if (result.success) {
       const existing = JSON.parse(localStorage.getItem("myStories")) || [];
-      const newStory = { content, category, type, time: Date.now() };
+      const newStory = { content, category: selectedCategory, type, time: Date.now() };
       localStorage.setItem(
         "myStories",
         JSON.stringify([...existing, newStory])
@@ -95,9 +133,24 @@ export default function SubmitPage() {
       <main className="submit-container">
         <div className="submit-form-wrapper">
           <h2 className="submit-title">📨 Submit Anonymous Story</h2>
-          <form onSubmit={handleSubmit} className="submit-form">
+          {waitingForPrompt && <p role="status">Loading question...</p>}
+          {currentPrompt?.error && (
+            <div role="alert">
+              <p>{currentPrompt.error}</p>
+              <Link href="/submit" className="underline">Submit without a question</Link>
+            </div>
+          )}
+          {questionText && (
+            <div className="mb-5 rounded-lg border border-violet-400/40 px-4 py-3">
+              <p className="text-sm font-semibold">Daily Question</p>
+              <h3 id="submit-question" className="mt-1 break-words text-lg font-bold">{questionText}</h3>
+            </div>
+          )}
+          {!waitingForPrompt && !currentPrompt?.error && <form onSubmit={handleSubmit} className="submit-form">
             <textarea
-              placeholder="Write your anonymous story here..."
+              aria-label={questionText ? "Your anonymous answer" : "Your anonymous story"}
+              aria-describedby={questionText ? "submit-question" : undefined}
+              placeholder={questionText ? "Write your anonymous answer..." : "Write your anonymous story here..."}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               required
@@ -119,14 +172,14 @@ export default function SubmitPage() {
                     <label
                       key={cat}
                       className={`emoji-option ${
-                        category === cat ? "selected" : ""
+                        selectedCategory === cat ? "selected" : ""
                       }`}
                     >
                       <input
                         type="radio"
                         name="category"
                         value={cat}
-                        checked={category === cat}
+                      checked={selectedCategory === cat}
                         onChange={(e) => setCategory(e.target.value)}
                         required
                       />
@@ -143,7 +196,7 @@ export default function SubmitPage() {
             <button type="submit" disabled={loading}>
               {loading ? "Submitting..." : "Submit Anonymously"}
             </button>
-          </form>
+          </form>}
 
           {showPopup && (
             <div

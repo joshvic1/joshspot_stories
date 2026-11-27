@@ -1,55 +1,42 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export default function EditStoryOverlay({
-  storyId,
-  initialText,
-  onClose,
-  onSave,
-}) {
+export default function EditStoryOverlay({ initialText, onClose, onSave }) {
+  const dialog = useRef(null);
   const [text, setText] = useState(initialText || "");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node.open) node.showModal();
+    return () => { if (node.open) node.close(); };
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    if (!await onSave(text)) setError("Could not save the story. Please try again.");
+    setSaving(false);
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{
-        background: "rgba(0,0,0,0.65)",
-        backdropFilter: "blur(10px)",
-      }}
-    >
-      {/* Card */}
-      <div className="bg-[#1b1030] w-[90%] max-w-lg rounded-2xl p-6 shadow-xl border border-white/10">
-        <h2 className="text-lg font-semibold mb-3">✏️ Edit Story</h2>
-
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="w-full h-64 bg-black/30 border border-white/20 p-3 rounded-lg text-sm outline-none resize-none focus:border-purple-400"
-          placeholder="Edit your story here..."
-        />
-
-        {/* Footer Buttons */}
-        <div className="flex items-center justify-end gap-3 mt-4">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 transition text-sm"
-          >
-            Cancel
-          </button>
-
-          <button
-            disabled={saving}
-            onClick={async () => {
-              setSaving(true);
-              await onSave(text);
-              setSaving(false);
-            }}
-            className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 transition text-sm disabled:opacity-50"
-          >
-            {saving ? "Saving..." : "Save"}
+    <dialog ref={dialog} className="editorial-edit-dialog" aria-labelledby="edit-story-title"
+      onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+      <h2 id="edit-story-title">Edit story</h2>
+      <form onSubmit={submit} className="editorial-edit">
+        <label>Story content
+          <textarea rows={11} value={text} autoFocus required disabled={saving}
+            onChange={(event) => setText(event.target.value)} />
+        </label>
+        {error && <p role="alert" className="editorial-error text-sm">{error}</p>}
+        <div className="editorial-actions">
+          <button type="button" className="editorial-button" disabled={saving} onClick={onClose}>Cancel</button>
+          <button className="editorial-button editorial-primary" disabled={saving || !text.trim()}>
+            {saving ? "Saving..." : "Save changes"}
           </button>
         </div>
-      </div>
-    </div>
+      </form>
+    </dialog>
   );
 }
