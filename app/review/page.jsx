@@ -9,6 +9,19 @@ import EditStoryOverlay from "@/components/EditStoryOverlay";
 import { renderStoryNotes } from "@/utils/storyNoteExport";
 import { editorialFetch } from "@/utils/editorialFetch";
 const PAGE_LIMIT = 10;
+const PNG_DOWNLOAD_INTERVAL_MS = 250;
+let lastPngDownloadAt = -Infinity;
+
+async function clickPngDownload(link) {
+  // Share the interval across stories in case two exports run at once.
+  let remaining = lastPngDownloadAt + PNG_DOWNLOAD_INTERVAL_MS - performance.now();
+  while (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(remaining)));
+    remaining = lastPngDownloadAt + PNG_DOWNLOAD_INTERVAL_MS - performance.now();
+  }
+  link.click();
+  lastPngDownloadAt = performance.now();
+}
 
 export default function ReviewPage() {
   // ---------- ALL HOOKS AT TOP ----------
@@ -201,7 +214,7 @@ export default function ReviewPage() {
         const link = document.createElement("a");
         link.download = `story-${story._id}-page-${i + 1}.png`;
         link.href = url;
-        link.click();
+        await clickPngDownload(link);
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       }
       showInline(story._id, "images", true);
@@ -242,7 +255,7 @@ export default function ReviewPage() {
                 ["titled", "Title generated", "Could not generate title"],
                 ["corrected", "Story corrected", "Could not correct story"],
                 ["edited", "Changes saved", "Could not save changes"],
-                ["images", "Images ready", "Could not export images"],
+                ["images", "Downloads sent", "Could not export images"],
                 ["toggled", "Approval updated", "Could not update approval"],
               ];
               return (
