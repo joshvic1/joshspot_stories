@@ -5,13 +5,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight, BookOpen, ChevronRight, CircleHelp, ClipboardCheck,
-  FileText, LayoutGrid, LogOut, Menu, NotebookPen, PenLine, X,
+  FileText, LayoutGrid, LogOut, Menu, Newspaper, NotebookPen, PenLine, X,
 } from "lucide-react";
 import "../app/admin/styles/adminSidebar.css";
 
 const navigation = [
   { label: "Overview", href: "/admin", icon: LayoutGrid },
   { label: "Create story", href: "/admin/create", icon: PenLine },
+  { label: "Headline cards", href: "/admin/headline-cards", icon: Newspaper },
   { label: "Manage stories", href: "/admin/manage", icon: BookOpen },
   { label: "Blog posts", href: "/admin/blog", icon: FileText },
   { label: "Daily questions", href: "/admin/questions", icon: CircleHelp },
