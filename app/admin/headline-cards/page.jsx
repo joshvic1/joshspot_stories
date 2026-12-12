@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, LoaderCircle } from "lucide-react";
 import { downloadHeadlineCard, HEADLINE_LIMIT, renderHeadlineCard } from "@/utils/headlineCardExport";
+import HeadlineNewsTools from "./HeadlineNewsTools";
 import "../styles/editorialStories.css";
 import "../styles/headlineCards.css";
 
@@ -18,6 +19,13 @@ export default function HeadlineCards() {
   const preview = useRef(null);
   const selection = useRef(0);
   const hasInputs = Boolean(photo && headline.trim());
+
+  function changeHeadline(value) {
+    setHeadline(value);
+    setError("");
+    setStatus("");
+    setPreviewError("");
+  }
 
   async function choosePhoto(event) {
     const input = event.currentTarget;
@@ -98,20 +106,17 @@ export default function HeadlineCards() {
             <input id="headline-photo" type="file" accept="image/*" onChange={choosePhoto} disabled={generating} required />
           </label>
           <label htmlFor="headline-text">Headline
-            <textarea id="headline-text" value={headline} onChange={(event) => {
-              setHeadline(event.target.value);
-              setError("");
-              setStatus("");
-              setPreviewError("");
-            }} rows={4} maxLength={HEADLINE_LIMIT} placeholder="Enter headline" required disabled={generating} />
+            <textarea id="headline-text" value={headline} onChange={(event) => changeHeadline(event.target.value)}
+              rows={4} maxLength={HEADLINE_LIMIT} placeholder="Enter headline" required disabled={generating} />
           </label>
-          <button className="editorial-button editorial-primary headline-card-generate"
+          <button className="editorial-button editorial-primary headline-card-generate" formNoValidate
             disabled={!hasInputs || loadingPhoto || generating}>
             {generating ? <LoaderCircle size={18} className="animate-spin" /> : <Download size={18} />}
             {generating ? "Generating..." : "Generate image card"}
           </button>
           {error && <p className="editorial-error text-sm" role="alert">{error}</p>}
           {status && <p className="text-sm" role="status">{status}</p>}
+          <HeadlineNewsTools headline={headline} onApply={changeHeadline} />
         </form>
 
         <section className="headline-card-preview" aria-labelledby="headline-preview-heading">

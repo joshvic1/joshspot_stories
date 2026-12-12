@@ -10,7 +10,10 @@ const routes = [
   [/^story\/[\da-f]{24}$/i, ["PUT", "DELETE"]],
   [/^story\/[\da-f]{24}\/correct-errors$/i, ["POST"]],
   [/^generate-title$/, ["POST"]],
+  [/^news-draft$/, ["POST"]],
 ];
+
+export const maxDuration = 60;
 
 function error(message, status) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
